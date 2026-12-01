@@ -343,8 +343,7 @@ code {
 :root[data-theme='light'] .email-link,
 :root[data-theme='light'] .social-row,
 :root[data-theme='light'] .stat-card,
-:root[data-theme='light'] .chart-container,
-:root[data-theme='light'] .race-card {
+:root[data-theme='light'] .chart-container {
   background-image: linear-gradient(
     135deg,
     rgba(244, 123, 181, 0.1),
@@ -357,8 +356,7 @@ code {
 :root[data-theme='light'] .email-link:hover,
 :root[data-theme='light'] .social-row:hover,
 :root[data-theme='light'] .stat-card:hover,
-:root[data-theme='light'] .chart-container:hover,
-:root[data-theme='light'] .race-card:hover {
+:root[data-theme='light'] .chart-container:hover {
   border-color: rgba(244, 123, 181, 0.45);
   box-shadow: 0 12px 30px rgba(244, 123, 181, 0.16);
 }
