@@ -36,13 +36,6 @@ function Home() {
         finding structure in biological signals that are messy by nature.
       </p>
 
-      <p className="home-paragraph">
-        Outside the lab, I teach computer vision and build software people actually use —
-        a collaborative job tracker, the self-hosted stack that keeps it running, and the
-        occasional F1 side project. Before New York, I organized hackathons and science
-        outreach in Vellore.
-      </p>
-
       <div className="home-links">
         <a href="https://github.com/pxndey" target="_blank" rel="noopener noreferrer" className="social-link">
           <FaGithub />
