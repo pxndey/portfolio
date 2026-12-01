@@ -77,6 +77,40 @@ interface ArtistChartPoint {
   playcount: number
 }
 
+function asArray<T>(value: T | T[] | undefined | null): T[] {
+  if (value === undefined || value === null) return []
+  return Array.isArray(value) ? value : [value]
+}
+
+// Last.fm can return HTTP 200 with { error, message } for individual methods
+// (for example when the API key loses Pro access). Validate before rendering
+// so an API error shows a message instead of crashing the whole app.
+function getMusicApiError(payload: any): string | null {
+  const candidates = [
+    payload,
+    payload?.userInfo,
+    payload?.topArtists,
+    payload?.recentTracks,
+    payload?.topTracks,
+  ]
+  for (const candidate of candidates) {
+    if (candidate && typeof candidate === 'object' && candidate.error) {
+      return typeof candidate.message === 'string'
+        ? candidate.message
+        : `Last.fm error ${candidate.error}`
+    }
+  }
+  if (
+    !payload?.userInfo?.user ||
+    !payload?.topArtists?.topartists ||
+    !payload?.recentTracks?.recenttracks ||
+    !payload?.topTracks?.toptracks
+  ) {
+    return 'Last.fm returned an unexpected response'
+  }
+  return null
+}
+
 function ArtistTooltip({
   active,
   payload,
@@ -127,9 +161,14 @@ function Music() {
     try {
       const response = await fetch('/api/music')
       if (!response.ok) {
-        throw new Error('Failed to fetch music data')
+        const message = (await response.text()).trim()
+        throw new Error(message || `Request failed with status ${response.status}`)
       }
       const jsonData = await response.json()
+      const apiError = getMusicApiError(jsonData)
+      if (apiError) {
+        throw new Error(apiError)
+      }
       setData(jsonData)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load music data')
@@ -167,15 +206,9 @@ function Music() {
   }
 
   const userInfo = data.userInfo.user
-  const artists = Array.isArray(data.topArtists.topartists.artist)
-    ? data.topArtists.topartists.artist
-    : [data.topArtists.topartists.artist]
-  const recentTracksData = Array.isArray(data.recentTracks.recenttracks.track)
-    ? data.recentTracks.recenttracks.track
-    : [data.recentTracks.recenttracks.track]
-  const tracks = Array.isArray(data.topTracks.toptracks.track)
-    ? data.topTracks.toptracks.track
-    : [data.topTracks.toptracks.track]
+  const artists = asArray(data.topArtists.topartists.artist)
+  const recentTracksData = asArray(data.recentTracks.recenttracks.track)
+  const tracks = asArray(data.topTracks.toptracks.track)
 
   // Prepare chart data
   const artistChartData = artists.slice(0, 10).map(artist => ({

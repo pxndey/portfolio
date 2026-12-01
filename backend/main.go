@@ -84,6 +84,23 @@ func fetchLastFmAPI(baseURL string, params map[string]string) (map[string]interf
 	return result, nil
 }
 
+// lastFmError returns Last.fm's error message when the API responds with an
+// error object (e.g. error 33: Pro Required). Without this, a failed call was
+// passed straight to the frontend and looked like a successful response.
+func lastFmError(result map[string]interface{}) string {
+	if result == nil {
+		return ""
+	}
+	raw, ok := result["error"]
+	if !ok {
+		return ""
+	}
+	if message, ok := result["message"].(string); ok && message != "" {
+		return message
+	}
+	return fmt.Sprintf("Last.fm error %v", raw)
+}
+
 type loggingResponseWriter struct {
 	http.ResponseWriter
 	statusCode int
@@ -264,6 +281,10 @@ func main() {
 			http.Error(w, "Failed to fetch user info", 500)
 			return
 		}
+		if msg := lastFmError(userInfo); msg != "" {
+			http.Error(w, msg, http.StatusBadGateway)
+			return
+		}
 
 		// Fetch top artists
 		topArtists, err := fetchLastFmAPI(baseURL, map[string]string{
@@ -276,6 +297,10 @@ func main() {
 		})
 		if err != nil {
 			http.Error(w, "Failed to fetch top artists", 500)
+			return
+		}
+		if msg := lastFmError(topArtists); msg != "" {
+			http.Error(w, msg, http.StatusBadGateway)
 			return
 		}
 
@@ -291,6 +316,10 @@ func main() {
 			http.Error(w, "Failed to fetch recent tracks", 500)
 			return
 		}
+		if msg := lastFmError(recentTracks); msg != "" {
+			http.Error(w, msg, http.StatusBadGateway)
+			return
+		}
 
 		// Fetch top tracks
 		topTracks, err := fetchLastFmAPI(baseURL, map[string]string{
@@ -303,6 +332,10 @@ func main() {
 		})
 		if err != nil {
 			http.Error(w, "Failed to fetch top tracks", 500)
+			return
+		}
+		if msg := lastFmError(topTracks); msg != "" {
+			http.Error(w, msg, http.StatusBadGateway)
 			return
 		}
 
