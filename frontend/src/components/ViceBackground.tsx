@@ -17,9 +17,9 @@ const VB_WIDTH = 251.354
 const VB_HEIGHT = 194.956
 
 // Same cycle as the F1 background.
-const TRACE_DURATION = 2600
+const TRACE_DURATION = 4400
 const FADE_DURATION = 900
-const TAIL_LENGTH = 0.38
+const TAIL_LENGTH = 0.3
 const SEGMENTS = 18
 
 type Point = [number, number]
@@ -73,7 +73,6 @@ export default function ViceBackground() {
     let dpr = 1
     let gradient: CanvasGradient | null = null
     let phase: 'trace' | 'fade' = 'trace'
-    let currentPath = 0
     let phaseStart = performance.now()
 
     const resize = () => {
@@ -99,37 +98,71 @@ export default function ViceBackground() {
       ]
     }
 
-    const drawPath = (points: Point[], progress: number, alphaMul: number) => {
-      if (!points.length) return
-      const headIdx = Math.min(Math.floor(progress * (points.length - 1)), points.length - 1)
-      const tailIdx = Math.max(0, Math.floor((progress - TAIL_LENGTH) * (points.length - 1)))
-      const span = headIdx - tailIdx
+    const drawRange = (
+      points: Point[],
+      from: number,
+      to: number,
+      alpha: number,
+      lineWidth: number,
+    ) => {
+      const start = Math.max(0, from)
+      const end = Math.min(points.length - 1, to)
+      if (end <= start) return
+
+      ctx.beginPath()
+      const startPoint = points[start]
+      if (!startPoint) return
+      const [sx, sy] = mapPoint(startPoint)
+      ctx.moveTo(sx, sy)
+      for (let j = start + 1; j <= end; j++) {
+        const point = points[j]
+        if (!point) break
+        const [x, y] = mapPoint(point)
+        ctx.lineTo(x, y)
+      }
+      ctx.strokeStyle = gradient ?? '#F47BB5'
+      ctx.globalAlpha = alpha
+      ctx.lineWidth = lineWidth
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.stroke()
+    }
+
+    // One comet runs the whole VI: V first, then I. The gap between the letters
+    // is skipped rather than drawn across, so it reads as one continuous stroke.
+    const drawTrail = (progress: number, alphaMul: number) => {
+      const v = paths[0]
+      const i = paths[1]
+      if (!v?.length || !i?.length) return
+
+      const vCount = v.length
+      const total = vCount + i.length
+      const headPos = Math.max(0, Math.min(progress, 1)) * (total - 1)
+      const tailPos = Math.max(0, headPos - TAIL_LENGTH * total)
+      const headIdx = Math.floor(headPos)
+      const tailIdx = Math.floor(tailPos)
+      const span = Math.max(1, headIdx - tailIdx)
 
       for (let s = 0; s < SEGMENTS; s++) {
-        const startFrac = s / SEGMENTS
-        const endFrac = (s + 1) / SEGMENTS
-        const si = Math.min(tailIdx + Math.floor(startFrac * span), points.length - 1)
-        const ei = Math.min(tailIdx + Math.floor(endFrac * span), points.length - 1)
-        if (ei <= si) continue
+        const a = tailIdx + Math.floor((s / SEGMENTS) * span)
+        const b = tailIdx + Math.floor(((s + 1) / SEGMENTS) * span)
+        if (b <= a) continue
 
-        ctx.beginPath()
-        const startPoint = points[si]
-        if (!startPoint) continue
-        const [sx, sy] = mapPoint(startPoint)
-        ctx.moveTo(sx, sy)
-        for (let j = si + 1; j <= ei; j++) {
-          const [x, y] = mapPoint(points[j])
-          ctx.lineTo(x, y)
+        const endFrac = (b - tailIdx) / span
+        const alpha = alphaMul * (0.12 + endFrac * 0.32)
+        const lineWidth = 0.9 + endFrac * 0.6
+
+        if (a < vCount && b <= vCount) {
+          drawRange(v, a, b, alpha, lineWidth)
+        } else if (a >= vCount) {
+          drawRange(i, a - vCount, b - vCount, alpha, lineWidth)
+        } else {
+          drawRange(v, a, vCount - 1, alpha, lineWidth)
+          drawRange(i, 0, b - vCount, alpha, lineWidth)
         }
-        ctx.strokeStyle = gradient ?? '#F47BB5'
-        ctx.globalAlpha = alphaMul * (0.12 + endFrac * 0.32)
-        ctx.lineWidth = 0.9 + endFrac * 0.6
-        ctx.lineCap = 'round'
-        ctx.lineJoin = 'round'
-        ctx.stroke()
       }
 
-      const headPoint = points[headIdx]
+      const headPoint = headIdx < vCount ? v[headIdx] : i[headIdx - vCount]
       if (!headPoint) return
       const [hx, hy] = mapPoint(headPoint)
       ctx.beginPath()
@@ -182,14 +215,13 @@ export default function ViceBackground() {
         progress = 1
         alphaMul = Math.max(1 - elapsed / FADE_DURATION, 0)
         if (alphaMul <= 0) {
-          currentPath = (currentPath + 1) % paths.length
           phase = 'trace'
           phaseStart = now
           progress = 0
         }
       }
 
-      drawPath(paths[currentPath], progress, alphaMul)
+      drawTrail(progress, alphaMul)
       ctx.globalAlpha = 1
 
       raf = requestAnimationFrame(draw)
