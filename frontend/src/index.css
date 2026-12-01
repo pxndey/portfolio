@@ -312,14 +312,13 @@ code {
   color: var(--gta-purple);
 }
 
-:root[data-theme='light'] .main-content h1::before {
+:root[data-theme='light'] .music-player-button::before {
   content: '';
-  display: block;
-  width: 5.5rem;
-  height: 4px;
-  margin-bottom: 0.55rem;
-  border-radius: 999px;
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
   background: linear-gradient(90deg, var(--gta-pink), var(--gta-orange) 55%, var(--gta-purple));
+  pointer-events: none;
 }
 
 :root[data-theme='light'] .nav-item.active {
