@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { HiSpeakerWave, HiSpeakerXMark } from 'react-icons/hi2'
+import { onIdle } from '../lib/idle'
 import './MusicPlayer.css'
 
 interface MusicData {
@@ -16,7 +17,16 @@ function MusicPlayer() {
   const hasSetInitialPosition = useRef(false)
 
   useEffect(() => {
-    fetchMusic()
+    // Metadata isn't needed for first paint; fetch it once the page is idle so
+    // it doesn't compete with the critical bundle/font requests.
+    let cancelled = false
+    const cancel = onIdle(() => {
+      if (!cancelled) fetchMusic()
+    }, 3000)
+    return () => {
+      cancelled = true
+      cancel()
+    }
   }, [])
 
   useEffect(() => {

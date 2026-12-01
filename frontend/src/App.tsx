@@ -4,11 +4,13 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import MusicPlayer from './components/MusicPlayer'
 import RaceSidebar from './components/RaceSidebar'
-import F1Background from './components/F1Background'
 import './components/Sidebar.css'
 import portfolioData from './data/portfolioData.generated'
 import themes from './data/themes.generated'
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { onIdle, whenLoaded } from './lib/idle'
+
+const F1Background = lazy(() => import('./components/F1Background'))
 
 const Academics = lazy(() => import('./pages/Academics'))
 const Experience = lazy(() => import('./pages/Experience'))
@@ -21,6 +23,8 @@ const Music = lazy(() => import('./pages/Music'))
 const Misc = lazy(() => import('./pages/Misc'))
 
 function App() {
+  const [showBackground, setShowBackground] = useState(false)
+
   useEffect(() => {
     const randomTheme = themes.item[Math.floor(Math.random() * themes.item.length)]
     document.documentElement.style.setProperty('--accent-color', randomTheme.accent_color)
@@ -33,11 +37,32 @@ function App() {
           ? 'light'
           : 'dark'
     document.documentElement.setAttribute('data-theme', mode)
+
+    // The F1 canvas is purely decorative and its one-time path sampling is
+    // expensive. Keep it out of the critical path: load it only once the page
+    // has loaded and the browser is idle, and skip it when motion/data is off.
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+    if (reduceMotion.matches || connection?.saveData) return
+
+    let cancelIdle: (() => void) | undefined
+    const cancelLoad = whenLoaded(() => {
+      cancelIdle = onIdle(() => setShowBackground(true), 2000)
+    })
+
+    return () => {
+      cancelLoad()
+      cancelIdle?.()
+    }
   }, [])
 
   return (
     <BrowserRouter>
-      <F1Background />
+      {showBackground && (
+        <Suspense fallback={null}>
+          <F1Background />
+        </Suspense>
+      )}
       <div className="app-container">
         <Sidebar portfolioData={portfolioData} />
         <main className="main-content">

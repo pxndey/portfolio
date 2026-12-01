@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { onIdle } from '../lib/idle'
 
 const TRACKS = [
   { name: 'Monza', d: 'M218.372 50.509c17.128-1.458 28.349-2.045 40.274-3.238 15.54-1.554 34.447-8.547 48.692-12.432s36.52-11.266 52.578-18.518c6.232-2.814 20.46 2.978 21.497 16.187s3.53 38.46 4.014 45.973c.518 8.029.022 9.198-4.532 11.655-9.842 5.31-36.238 19.593-46.102 25.511-14.893 8.936-29.225 17.864-38.592 26.03-10.1 8.806-73.808 64.464-80.376 70.319-11.914 10.619-26.073 27.195-27.627 43.253-.53 5.482-21.144 197.985-23.05 214.064-1.814 15.28-17.221 18.9-29.268 11.784-24.994-14.763-21.878-47.89-20.85-65.527.907-15.54 23.947-284.185 25.512-301.088 1.804-19.481 7.9-39.11 33.93-52.707 14.167-7.4 25.64-9.712 43.9-11.266z' },
@@ -53,17 +54,26 @@ export default function F1Background() {
     tmpSvg.style.visibility = 'hidden'
     document.body.appendChild(tmpSvg)
 
-    const trackData: Array<{
+    type TrackData = {
       pts: Array<[number, number]>
       bbox: { x: number; y: number; w: number; h: number }
-    }> = []
+    }
 
-    for (const track of TRACKS) {
+    // Sample paths lazily instead of doing all 10 tracks up front. Each track
+    // only needs enough points to look smooth at this display size, and a
+    // dense getPointAtLength() pass was blocking the main thread for seconds.
+    const MAX_SAMPLES = 360
+    const trackData: Array<TrackData | undefined> = []
+
+    const sampleTrack = (index: number): TrackData => {
+      const cached = trackData[index]
+      if (cached) return cached
+
       const pathEl = document.createElementNS(svgNS, 'path')
-      pathEl.setAttribute('d', track.d)
+      pathEl.setAttribute('d', TRACKS[index].d)
       tmpSvg.appendChild(pathEl)
       const len = pathEl.getTotalLength()
-      const samples = Math.max(300, Math.round(len / 1.5))
+      const samples = Math.min(MAX_SAMPLES, Math.max(180, Math.round(len / 6)))
       const pts: Array<[number, number]> = []
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
       for (let i = 0; i <= samples; i++) {
@@ -74,14 +84,21 @@ export default function F1Background() {
         if (p.x > maxX) maxX = p.x
         if (p.y > maxY) maxY = p.y
       }
-      trackData.push({ pts, bbox: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } })
       tmpSvg.removeChild(pathEl)
+
+      const data = { pts, bbox: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } }
+      trackData[index] = data
+      return data
     }
-    document.body.removeChild(tmpSvg)
+
+    const getTrack = (index: number) => {
+      const data = trackData[index]
+      return data ?? sampleTrack(index)
+    }
 
     const mapPt = (
       pt: [number, number] | undefined,
-      td: (typeof trackData)[0],
+      td: TrackData,
       cx: number,
       cy: number,
       scale: number,
@@ -94,6 +111,8 @@ export default function F1Background() {
     }
 
     let currentTrack = Math.floor(Math.random() * TRACKS.length)
+    let nextTrack = -1
+    let cancelPresample: (() => void) | undefined
     let phaseStart = performance.now()
     let cycleStart = phaseStart
     let placement = { x: 0, y: 0, vx: DRIFT_DISTANCE, vy: DRIFT_DISTANCE }
@@ -101,11 +120,21 @@ export default function F1Background() {
     type Phase = 'trace' | 'fade'
     let phase: Phase = 'trace'
 
-    const pickNext = () => {
+    const pickNextIndex = () => {
       let next = Math.floor(Math.random() * TRACKS.length)
       while (next === currentTrack && TRACKS.length > 1)
         next = Math.floor(Math.random() * TRACKS.length)
-      currentTrack = next
+      return next
+    }
+
+    // Sample the next track while the current one fades out, so the switch
+    // never stalls the animation.
+    const presample = (index: number) => {
+      cancelPresample?.()
+      cancelPresample = onIdle(() => {
+        cancelPresample = undefined
+        sampleTrack(index)
+      }, 800)
     }
 
     // Random on-screen position; drifts diagonally (with the dot grid) over the cycle
@@ -146,7 +175,6 @@ export default function F1Background() {
       ctx.clearRect(cxMin - TRACK_SCALE / 2 - 12, cyMin - TRACK_SCALE / 2 - 12, span, span)
 
       const elapsed = now - phaseStart
-      const td = trackData[currentTrack]
 
       let progress: number
       let alphaMul = 1
@@ -156,12 +184,17 @@ export default function F1Background() {
         if (progress >= 1) {
           phase = 'fade'
           phaseStart = now
+          nextTrack = pickNextIndex()
+          presample(nextTrack)
         }
       } else {
         progress = 1
         alphaMul = Math.max(1 - elapsed / FADE_DURATION, 0)
         if (alphaMul <= 0) {
-          pickNext()
+          currentTrack = nextTrack !== -1 ? nextTrack : pickNextIndex()
+          nextTrack = -1
+          cancelPresample?.()
+          cancelPresample = undefined
           placement = place()
           phase = 'trace'
           phaseStart = now
@@ -169,6 +202,8 @@ export default function F1Background() {
           progress = 0
         }
       }
+
+      const td = getTrack(currentTrack)
 
       if (alphaMul > 0) {
         // Drift diagonally with the dot grid over the course of the cycle
@@ -249,6 +284,8 @@ export default function F1Background() {
 
     return () => {
       cancelAnimationFrame(raf)
+      cancelPresample?.()
+      document.body.removeChild(tmpSvg)
       window.removeEventListener('resize', resize)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('focus', onVisibility)
