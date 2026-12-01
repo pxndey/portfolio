@@ -24,7 +24,7 @@ portfolio/
 
 - **Dynamic Theming**: F1 Team Themed Colors 
 - **Agent-Readable**: Markdown twins of every page, `/llms.txt`, `/llms-full.txt`, and JSON profile + search APIs, all generated from the same TOML
-- **Music Integration**: Live ListenBrainz stats, weekly charts, top artists
+- **Music Integration**: Live Last.fm stats, weekly charts, top artists
 - **Audio Player**: Embedded player that streams from the Go backend
 - **Race Countdown**: Race countdowns for Formula 1, MotoGP, and WEC's upcoming races
 - **Data-Driven**: All content generated from structured TOML files
