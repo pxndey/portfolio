@@ -10,6 +10,7 @@ import portfolioData from './data/portfolioData.generated'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { onIdle, whenLoaded } from './lib/idle'
 import { applyThemeAccent } from './lib/theme'
+import ViceBackground from './components/ViceBackground'
 
 const F1Background = lazy(() => import('./components/F1Background'))
 
@@ -78,6 +79,7 @@ function App() {
           <F1Background />
         </Suspense>
       )}
+      {themeMode === 'light' && <ViceBackground />}
       <div className="app-container">
         <Sidebar portfolioData={portfolioData} />
         <main className="main-content">

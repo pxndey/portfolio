@@ -308,36 +308,6 @@ code {
    GTA VI light-mode accents
    --------------------------------------------------------------------------- */
 
-/* Big outlined VI behind the content; replaces the F1 trace in light mode. */
-:root[data-theme='light'] body::after {
-  content: 'VI';
-  position: fixed;
-  right: 15vw;
-  bottom: 4vh;
-  z-index: -1;
-  pointer-events: none;
-  user-select: none;
-  font-family: var(--font-display);
-  font-size: clamp(16rem, 24vw, 30rem);
-  font-weight: 800;
-  font-style: italic;
-  line-height: 0.8;
-  letter-spacing: -0.1em;
-  color: transparent;
-  background: linear-gradient(
-    135deg,
-    rgba(244, 123, 181, 0.14),
-    rgba(255, 128, 84, 0.06) 55%,
-    rgba(168, 85, 199, 0.1)
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-stroke: 3px rgba(244, 123, 181, 0.32);
-  filter: drop-shadow(0 0 30px rgba(244, 123, 181, 0.12));
-  transform: rotate(-7deg);
-  transform-origin: bottom right;
-}
-
 :root[data-theme='light'] .page-eyebrow {
   color: var(--gta-purple);
 }
@@ -413,11 +383,3 @@ code {
   box-shadow: 0 0 0 3px var(--primary-color), 0 0 16px rgba(244, 123, 181, 0.35);
 }
 
-@media (max-width: 900px) {
-  :root[data-theme='light'] body::after {
-    right: -4vw;
-    bottom: 2vh;
-    font-size: 48vw;
-    -webkit-text-stroke-width: 2px;
-  }
-}
