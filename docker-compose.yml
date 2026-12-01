@@ -24,7 +24,7 @@ services:
     environment:
       - PORT=8080
       - LASTFM_API_KEY=${LASTFM_API_KEY}
-      - LASTFM_USERNAME=${LASTFM_USERNAME}
+      - LASTFM_USERNAME=${LASTFM_USERNAME:-pxndey}
       - LOG_PATH=/app/logs/visitors.log
     volumes:
       - /storage/pxndey/srv/portfolio/audio:/app/audio:ro
