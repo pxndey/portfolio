@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useState, type ComponentType } from 'react'
 import { flushSync } from 'react-dom'
 import { FiActivity, FiGlobe, FiMoon, FiMusic, FiSun, FiTool } from 'react-icons/fi'
+import { applyThemeAccent } from '../lib/theme'
 import './Sidebar.css'
 
 interface PortfolioData {
@@ -44,6 +45,7 @@ function Sidebar({ portfolioData }: SidebarProps) {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', mode)
+    applyThemeAccent(mode)
     localStorage.setItem('theme-mode', mode)
   }, [mode])
 
@@ -55,9 +57,11 @@ function Sidebar({ portfolioData }: SidebarProps) {
     if (doc.startViewTransition) {
       doc.startViewTransition(() => {
         document.documentElement.setAttribute('data-theme', next)
+        applyThemeAccent(next)
         flushSync(() => setMode(next))
       })
     } else {
+      applyThemeAccent(next)
       setMode(next)
     }
   }

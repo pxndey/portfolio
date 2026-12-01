@@ -35,9 +35,8 @@ export default function F1Background() {
     let visible = true
     let windowFocused = true
 
-    // --accent-color is set once on theme load and can't change while this runs,
-    // so read it once instead of hitting getComputedStyle from inside the rAF
-    // loop every frame.
+    // --accent-color follows the active theme (random F1 in dark, GTA pink in
+    // light), so cache it and refresh when the root attributes change.
     const readAccent = () =>
       getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() ||
       '#646cff'
@@ -282,10 +281,18 @@ export default function F1Background() {
     window.addEventListener('focus', onVisibility)
     window.addEventListener('blur', onVisibility)
 
+    // Theme toggles swap --accent-color on <html>; keep the track lines in sync.
+    const themeObserver = new MutationObserver(reReadAccent)
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'style'],
+    })
+
     return () => {
       cancelAnimationFrame(raf)
       cancelPresample?.()
       document.body.removeChild(tmpSvg)
+      themeObserver.disconnect()
       window.removeEventListener('resize', resize)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('focus', onVisibility)

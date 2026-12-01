@@ -7,9 +7,9 @@ import RaceSidebar from './components/RaceSidebar'
 import PageErrorBoundary from './components/ErrorBoundary'
 import './components/Sidebar.css'
 import portfolioData from './data/portfolioData.generated'
-import themes from './data/themes.generated'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { onIdle, whenLoaded } from './lib/idle'
+import { applyThemeAccent } from './lib/theme'
 
 const F1Background = lazy(() => import('./components/F1Background'))
 
@@ -27,9 +27,6 @@ function App() {
   const [showBackground, setShowBackground] = useState(false)
 
   useEffect(() => {
-    const randomTheme = themes.item[Math.floor(Math.random() * themes.item.length)]
-    document.documentElement.style.setProperty('--accent-color', randomTheme.accent_color)
-
     const saved = localStorage.getItem('theme-mode')
     const mode =
       saved === 'light' || saved === 'dark'
@@ -38,6 +35,7 @@ function App() {
           ? 'light'
           : 'dark'
     document.documentElement.setAttribute('data-theme', mode)
+    applyThemeAccent(mode)
 
     // The F1 canvas is purely decorative and its one-time path sampling is
     // expensive. Keep it out of the critical path: load it only once the page

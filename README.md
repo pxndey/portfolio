@@ -22,7 +22,7 @@ portfolio/
 └── sync_audio.sh        # Syncs audio files
 ```
 
-- **Dynamic Theming**: F1 Team Themed Colors 
+- **Dynamic Theming**: Random F1 team accents in dark mode; GTA VI Vice City palette in light mode
 - **Agent-Readable**: Markdown twins of every page, `/llms.txt`, `/llms-full.txt`, and JSON profile + search APIs, all generated from the same TOML
 - **Music Integration**: Live Last.fm stats, weekly charts, top artists
 - **Audio Player**: Embedded player that streams from the Go backend

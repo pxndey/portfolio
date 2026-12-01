@@ -66,23 +66,44 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --primary-color: #fafafa;
-  --text-primary: #09090b;
-  --text-secondary: #52525b;
-  --text-tertiary: #71717a;
-  --text-muted: #a1a1aa;
-  --border-color: rgba(0, 0, 0, 0.08);
-  --border-strong: rgba(0, 0, 0, 0.12);
-  --card-bg: rgba(255, 255, 255, 0.8);
-  --card-hover: rgba(255, 255, 255, 0.95);
+
+  /* GTA VI — Vice City */
+  --gta-pink: #f47bb5;
+  --gta-purple: #a855c7;
+  --gta-orange: #ff8054;
+  --gta-peach: #ffc478;
+  --gta-navy: #25234d;
+
+  --primary-color: #fff7f0;
+  --accent-color: var(--gta-pink);
+  --text-primary: var(--gta-navy);
+  --text-secondary: #5c5378;
+  --text-tertiary: #7e7396;
+  --text-muted: #a296b3;
+  --border-color: rgba(37, 35, 77, 0.1);
+  --border-strong: rgba(37, 35, 77, 0.18);
+  --card-bg: rgba(255, 255, 255, 0.7);
+  --card-hover: rgba(255, 255, 255, 0.94);
   --card-overlay: var(--card-bg);
-  --card-solid: rgba(255, 255, 255, 0.9);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
-  --shadow-md: 0 8px 30px rgba(0, 0, 0, 0.08);
-  --dot-color: rgba(0, 0, 0, 0.025);
-  --cat-academic: #4f46e5;
-  --cat-personal: #0d9488;
-  --open-dot: #16a34a;
+  --card-solid: #fffcf8;
+  --shadow-sm: 0 1px 3px rgba(37, 35, 77, 0.08);
+  --shadow-md: 0 10px 34px rgba(37, 35, 77, 0.1);
+  --dot-color: rgba(37, 35, 77, 0.045);
+  --cat-academic: var(--gta-purple);
+  --cat-personal: var(--gta-orange);
+  --open-dot: var(--gta-orange);
+}
+
+/* Vice City wash behind the light theme; the dot grid stays on top. */
+:root[data-theme='light'] body::before {
+  background-color: var(--primary-color);
+  background-image:
+    radial-gradient(900px 540px at 8% -10%, rgba(244, 123, 181, 0.22), transparent 62%),
+    radial-gradient(760px 500px at 100% 0%, rgba(255, 128, 84, 0.16), transparent 58%),
+    radial-gradient(720px 520px at 50% 105%, rgba(168, 85, 199, 0.1), transparent 62%),
+    radial-gradient(var(--dot-color) 1px, transparent 1px);
+  background-size: auto, auto, auto, 32px 32px;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
 }
 
 *,
