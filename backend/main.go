@@ -25,12 +25,12 @@ type AudioData struct {
 
 // Status check result
 type StatusItem struct {
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Up       bool   `json:"up"`
-	Status   int    `json:"status"`
-	LatencyMS int64 `json:"latencyMS"`
-	Error    string `json:"error,omitempty"`
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	Up        bool   `json:"up"`
+	Status    int    `json:"status"`
+	LatencyMS int64  `json:"latencyMS"`
+	Error     string `json:"error,omitempty"`
 	CheckedAt string `json:"checkedAt"`
 }
 
@@ -65,7 +65,8 @@ func fetchLastFmAPI(baseURL string, params map[string]string) (map[string]interf
 
 	apiURL := baseURL + "?" + urlParams.Encode()
 
-	resp, err := http.Get(apiURL)
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(apiURL)
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +100,148 @@ func lastFmError(result map[string]interface{}) string {
 		return message
 	}
 	return fmt.Sprintf("Last.fm error %v", raw)
+}
+
+// ---------------------------------------------------------------------------
+// Last.fm response cache
+// ---------------------------------------------------------------------------
+
+const (
+	// All-time data changes slowly; now-playing does not.
+	lastFmStaticTTL = 10 * time.Minute
+	lastFmRecentTTL = 30 * time.Second
+	// If Last.fm errors, keep serving the last good response for a day.
+	lastFmStaleFor = 24 * time.Hour
+)
+
+var lastFmCache = newLastFmCache()
+
+type cacheItem struct {
+	value      map[string]interface{}
+	expires    time.Time
+	staleUntil time.Time
+}
+
+type inflightCall struct {
+	done  chan struct{}
+	value map[string]interface{}
+	fresh bool
+	err   error
+}
+
+type lastFmCacheStore struct {
+	mu       sync.Mutex
+	items    map[string]cacheItem
+	inflight map[string]*inflightCall
+}
+
+func newLastFmCache() *lastFmCacheStore {
+	return &lastFmCacheStore{
+		items:    make(map[string]cacheItem),
+		inflight: make(map[string]*inflightCall),
+	}
+}
+
+// getOrLoad returns a cached value or loads it once for concurrent misses.
+// fresh is false only when an expired value is being served because load
+// failed. If no value is inside its stale window, the load error is returned.
+func (c *lastFmCacheStore) getOrLoad(
+	key string,
+	ttl time.Duration,
+	staleFor time.Duration,
+	load func() (map[string]interface{}, error),
+) (map[string]interface{}, bool, error) {
+	c.mu.Lock()
+
+	if item, ok := c.items[key]; ok && time.Now().Before(item.expires) {
+		c.mu.Unlock()
+		return item.value, true, nil
+	}
+
+	if call, ok := c.inflight[key]; ok {
+		c.mu.Unlock()
+		<-call.done
+		return call.value, call.fresh, call.err
+	}
+
+	call := &inflightCall{done: make(chan struct{})}
+	c.inflight[key] = call
+	stale, hasStale := c.items[key]
+	c.mu.Unlock()
+
+	log.Printf("Last.fm cache miss: %s", key)
+	value, err := load()
+	if err == nil && value == nil {
+		err = fmt.Errorf("Last.fm returned an empty response")
+	}
+
+	now := time.Now()
+
+	c.mu.Lock()
+	delete(c.inflight, key)
+	if err == nil {
+		c.items[key] = cacheItem{
+			value:      value,
+			expires:    now.Add(ttl),
+			staleUntil: now.Add(ttl + staleFor),
+		}
+	}
+	c.mu.Unlock()
+
+	call.value = value
+	call.fresh = err == nil
+	call.err = err
+
+	if err != nil && hasStale && now.Before(stale.staleUntil) {
+		log.Printf("Last.fm %s failed (%v); serving stale data", key, err)
+		call.value = stale.value
+		call.fresh = false
+		call.err = nil
+	}
+
+	close(call.done)
+	return call.value, call.fresh, call.err
+}
+
+// withoutNowPlaying returns a copy of a recent-tracks response with the
+// now-playing flag removed. Used for stale data so a track that finished
+// hours ago reads as "Last Played" instead of "Now Playing".
+func withoutNowPlaying(result map[string]interface{}) map[string]interface{} {
+	recent, ok := result["recenttracks"].(map[string]interface{})
+	if !ok {
+		return result
+	}
+	tracks, ok := recent["track"].([]interface{})
+	if !ok || len(tracks) == 0 {
+		return result
+	}
+	track, ok := tracks[0].(map[string]interface{})
+	if !ok {
+		return result
+	}
+
+	trackCopy := make(map[string]interface{}, len(track))
+	for key, value := range track {
+		trackCopy[key] = value
+	}
+	delete(trackCopy, "@attr")
+
+	tracksCopy := make([]interface{}, len(tracks))
+	copy(tracksCopy, tracks)
+	tracksCopy[0] = trackCopy
+
+	recentCopy := make(map[string]interface{}, len(recent))
+	for key, value := range recent {
+		recentCopy[key] = value
+	}
+	recentCopy["track"] = tracksCopy
+
+	resultCopy := make(map[string]interface{}, len(result))
+	for key, value := range result {
+		resultCopy[key] = value
+	}
+	resultCopy["recenttracks"] = recentCopy
+	return resultCopy
 }
 
 type loggingResponseWriter struct {
@@ -262,7 +405,6 @@ func main() {
 
 	// Route 4: /music - aggregated music data endpoint
 	http.HandleFunc("/music", func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("Fetching Last.fm music data for user: %s", lastfmUsername)
 		if lastfmAPIKey == "" || lastfmUsername == "" {
 			http.Error(w, "Last.fm API configuration missing", 500)
 			return
@@ -270,24 +412,32 @@ func main() {
 
 		baseURL := "http://ws.audioscrobbler.com/2.0/"
 
-		// Fetch user info
-		userInfo, err := fetchLastFmAPI(baseURL, map[string]string{
+		load := func(method string, ttl time.Duration, params map[string]string) (map[string]interface{}, bool, error) {
+			key := method + ":" + lastfmUsername
+			return lastFmCache.getOrLoad(key, ttl, lastFmStaleFor, func() (map[string]interface{}, error) {
+				result, err := fetchLastFmAPI(baseURL, params)
+				if err != nil {
+					return nil, err
+				}
+				if msg := lastFmError(result); msg != "" {
+					return nil, fmt.Errorf("%s", msg)
+				}
+				return result, nil
+			})
+		}
+
+		userInfo, _, err := load("user.getInfo", lastFmStaticTTL, map[string]string{
 			"method":  "user.getInfo",
 			"user":    lastfmUsername,
 			"api_key": lastfmAPIKey,
 			"format":  "json",
 		})
 		if err != nil {
-			http.Error(w, "Failed to fetch user info", 500)
-			return
-		}
-		if msg := lastFmError(userInfo); msg != "" {
-			http.Error(w, msg, http.StatusBadGateway)
+			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
 
-		// Fetch top artists
-		topArtists, err := fetchLastFmAPI(baseURL, map[string]string{
+		topArtists, _, err := load("user.getTopArtists", lastFmStaticTTL, map[string]string{
 			"method":  "user.getTopArtists",
 			"user":    lastfmUsername,
 			"api_key": lastfmAPIKey,
@@ -296,16 +446,11 @@ func main() {
 			"period":  "overall",
 		})
 		if err != nil {
-			http.Error(w, "Failed to fetch top artists", 500)
-			return
-		}
-		if msg := lastFmError(topArtists); msg != "" {
-			http.Error(w, msg, http.StatusBadGateway)
+			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
 
-		// Fetch recent tracks
-		recentTracks, err := fetchLastFmAPI(baseURL, map[string]string{
+		recentTracks, recentFresh, err := load("user.getRecentTracks", lastFmRecentTTL, map[string]string{
 			"method":  "user.getRecentTracks",
 			"user":    lastfmUsername,
 			"api_key": lastfmAPIKey,
@@ -313,16 +458,14 @@ func main() {
 			"limit":   "1",
 		})
 		if err != nil {
-			http.Error(w, "Failed to fetch recent tracks", 500)
+			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
-		if msg := lastFmError(recentTracks); msg != "" {
-			http.Error(w, msg, http.StatusBadGateway)
-			return
+		if !recentFresh {
+			recentTracks = withoutNowPlaying(recentTracks)
 		}
 
-		// Fetch top tracks
-		topTracks, err := fetchLastFmAPI(baseURL, map[string]string{
+		topTracks, _, err := load("user.getTopTracks", lastFmStaticTTL, map[string]string{
 			"method":  "user.getTopTracks",
 			"user":    lastfmUsername,
 			"api_key": lastfmAPIKey,
@@ -331,15 +474,10 @@ func main() {
 			"period":  "overall",
 		})
 		if err != nil {
-			http.Error(w, "Failed to fetch top tracks", 500)
-			return
-		}
-		if msg := lastFmError(topTracks); msg != "" {
-			http.Error(w, msg, http.StatusBadGateway)
+			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
 
-		// Combine all data
 		aggregatedData := map[string]interface{}{
 			"userInfo":     userInfo,
 			"topArtists":   topArtists,
@@ -348,6 +486,7 @@ func main() {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "public, max-age=30, stale-while-revalidate=120")
 		json.NewEncoder(w).Encode(aggregatedData)
 	})
 

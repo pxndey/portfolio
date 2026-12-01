@@ -48,6 +48,8 @@ Aggregates multiple Last.fm API calls into a single response for the music dashb
 
 **Response**: Combined JSON containing all music data.
 
+**Caching**: user info and all-time top artists/tracks are cached for 10 minutes; recent tracks/now-playing for 30 seconds. If Last.fm errors, the last successful response is served for up to 24 hours. Concurrent misses are coalesced.
+
 ### GET /lastfm
 Fetches weekly track chart from Last.fm API using `user.getWeeklyTrackChart` method.
 
