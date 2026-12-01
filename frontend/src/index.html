@@ -3,7 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Anushk Pandey — ML researcher and software engineer working on computer vision, neural data, and the infrastructure behind them."
+    />
+    <meta name="author" content="Anushk Pandey" />
     <link rel="icon" type="image/png" href="../icon.png" />
+    <link rel="alternate" type="text/markdown" href="/llms.txt" title="Agent-readable index" />
+    <link rel="alternate" type="text/markdown" href="/about.md" title="About, in markdown" />
     <title>Anushk Pandey</title>
     <script>
       // Apply saved theme before first paint to avoid a flash
@@ -18,6 +25,13 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <p>
+        This site is a client-rendered app. A plain markdown version lives at
+        <a href="/about.md">/about.md</a>, with an index at
+        <a href="/llms.txt">/llms.txt</a>.
+      </p>
+    </noscript>
     <script type="module" src="./frontend.tsx"></script>
   </body>
 </html>

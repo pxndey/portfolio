@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -56,50 +58,444 @@ func checkURL(name, target string) StatusItem {
 	return result
 }
 
-// Helper function to fetch data from Last.fm API
-func fetchLastFmAPI(baseURL string, params map[string]string) (map[string]interface{}, error) {
-	urlParams := url.Values{}
-	for key, value := range params {
-		urlParams.Add(key, value)
+// ---------------------------------------------------------------------------
+// ListenBrainz
+// ---------------------------------------------------------------------------
+
+const listenBrainzAPI = "https://api.listenbrainz.org/1"
+
+type lbListen struct {
+	ListenedAt    int64 `json:"listened_at"`
+	TrackMetadata struct {
+		ArtistName  string `json:"artist_name"`
+		ReleaseName string `json:"release_name"`
+		TrackName   string `json:"track_name"`
+		MBIDMapping struct {
+			ArtistMBIDs     []string `json:"artist_mbids"`
+			Artists         []struct {
+				ArtistCreditName string `json:"artist_credit_name"`
+				ArtistMBID       string `json:"artist_mbid"`
+				JoinPhrase       string `json:"join_phrase"`
+			} `json:"artists"`
+			CAAID          int64  `json:"caa_id"`
+			CAAReleaseMBID string `json:"caa_release_mbid"`
+			RecordingMBID  string `json:"recording_mbid"`
+			ReleaseGroupMBID string `json:"release_group_mbid"`
+			ReleaseMBID    string `json:"release_mbid"`
+			RecordingName  string `json:"recording_name"`
+		} `json:"mbid_mapping"`
+	} `json:"track_metadata"`
+}
+
+type MusicUser struct {
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	ListenCount int    `json:"listenCount"`
+}
+
+type MusicStats struct {
+	Scrobbles int `json:"scrobbles"`
+	Artists   int `json:"artists"`
+	Albums    int `json:"albums"`
+	Tracks    int `json:"tracks"`
+}
+
+type MusicArtist struct {
+	Name       string `json:"name"`
+	Playcount  int    `json:"playcount"`
+	URL        string `json:"url,omitempty"`
+	lastPlayed int64
+}
+
+type MusicTrack struct {
+	Name       string `json:"name"`
+	Artist     string `json:"artist"`
+	Album      string `json:"album,omitempty"`
+	Playcount  int    `json:"playcount"`
+	URL        string `json:"url,omitempty"`
+	lastPlayed int64
+}
+
+type MusicAlbum struct {
+	Name       string `json:"name"`
+	Artist     string `json:"artist"`
+	Playcount  int    `json:"playcount"`
+	URL        string `json:"url,omitempty"`
+	AlbumArt   string `json:"albumArt,omitempty"`
+	lastPlayed int64
+}
+
+type MusicRecent struct {
+	Name       string `json:"name"`
+	Artist     string `json:"artist"`
+	Album      string `json:"album,omitempty"`
+	URL        string `json:"url,omitempty"`
+	AlbumArt   string `json:"albumArt,omitempty"`
+	PlayedAt   int64  `json:"playedAt,omitempty"`
+	NowPlaying bool   `json:"nowPlaying"`
+}
+
+type MusicResponse struct {
+	User        MusicUser     `json:"user"`
+	Range       string        `json:"range"`
+	RangeLabel  string        `json:"rangeLabel"`
+	GeneratedAt string        `json:"generatedAt"`
+	Stats       MusicStats    `json:"stats"`
+	TopArtists  []MusicArtist `json:"topArtists"`
+	TopTracks   []MusicTrack  `json:"topTracks"`
+	TopAlbums   []MusicAlbum  `json:"topAlbums"`
+	Recent      *MusicRecent  `json:"recent,omitempty"`
+}
+
+var errListenBrainzNoContent = errors.New("ListenBrainz returned no content")
+
+// listenBrainzGet fetches a ListenBrainz endpoint. The API asks clients to send
+// a descriptive User-Agent and can answer 204 when there is nothing to return.
+// One retry covers the occasional 429/5xx without making failures noticeably slow.
+func listenBrainzGet(path string, out interface{}) error {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			time.Sleep(300 * time.Millisecond)
+		}
+		lastErr = listenBrainzGetOnce(path, out)
+		if lastErr == nil || errors.Is(lastErr, errListenBrainzNoContent) {
+			return lastErr
+		}
 	}
+	return lastErr
+}
 
-	apiURL := baseURL + "?" + urlParams.Encode()
-
-	resp, err := http.Get(apiURL)
+func listenBrainzGetOnce(path string, out interface{}) error {
+	req, err := http.NewRequest("GET", listenBrainzAPI+path, nil)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	req.Header.Set("User-Agent", "pxndey-portfolio/1.0 (+https://pxndey.com)")
+	req.Header.Set("Accept", "application/json")
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
+	if resp.StatusCode == http.StatusNoContent {
+		return errListenBrainzNoContent
+	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		return fmt.Errorf("ListenBrainz responded %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	var result map[string]interface{}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, err
-	}
-
-	return result, nil
+	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-// lastFmError returns Last.fm's error message when the API responds with an
-// error object (e.g. error 33: Pro Required). Without this, a failed call was
-// passed straight to the frontend and looked like a successful response.
-func lastFmError(result map[string]interface{}) string {
-	if result == nil {
-		return ""
+func fetchListenCount(user string) (int, error) {
+	var resp struct {
+		Payload struct {
+			Count int `json:"count"`
+		} `json:"payload"`
 	}
-	raw, ok := result["error"]
-	if !ok {
-		return ""
+	if err := listenBrainzGet("/user/"+url.PathEscape(user)+"/listen-count", &resp); err != nil {
+		return 0, err
 	}
-	if message, ok := result["message"].(string); ok && message != "" {
-		return message
-	}
-	return fmt.Sprintf("Last.fm error %v", raw)
+	return resp.Payload.Count, nil
 }
+
+func fetchNowPlaying(user string) (*lbListen, error) {
+	var resp struct {
+		Payload struct {
+			Listens []lbListen `json:"listens"`
+		} `json:"payload"`
+	}
+	if err := listenBrainzGet("/user/"+url.PathEscape(user)+"/playing-now", &resp); err != nil {
+		return nil, err
+	}
+	if len(resp.Payload.Listens) == 0 {
+		return nil, nil
+	}
+	return &resp.Payload.Listens[0], nil
+}
+
+func fetchRecentListen(user string) (*lbListen, error) {
+	var resp struct {
+		Payload struct {
+			Listens []lbListen `json:"listens"`
+		} `json:"payload"`
+	}
+	if err := listenBrainzGet("/user/"+url.PathEscape(user)+"/listens?count=1", &resp); err != nil {
+		return nil, err
+	}
+	if len(resp.Payload.Listens) == 0 {
+		return nil, nil
+	}
+	return &resp.Payload.Listens[0], nil
+}
+
+// fetchListensSince pages backwards through the public listen feed until it
+// reaches minTS. The endpoint caps each page at 1000 listens.
+func fetchListensSince(user string, minTS int64) ([]lbListen, error) {
+	var all []lbListen
+	maxTS := int64(0)
+
+	for page := 0; page < 10; page++ {
+		target := "/user/" + url.PathEscape(user) + "/listens?count=1000"
+		if minTS > 0 {
+			target += fmt.Sprintf("&min_ts=%d", minTS)
+		}
+		if maxTS > 0 {
+			target += fmt.Sprintf("&max_ts=%d", maxTS)
+		}
+
+		var resp struct {
+			Payload struct {
+				Listens []lbListen `json:"listens"`
+			} `json:"payload"`
+		}
+		if err := listenBrainzGet(target, &resp); err != nil {
+			return nil, err
+		}
+
+		batch := resp.Payload.Listens
+		if len(batch) == 0 {
+			break
+		}
+		all = append(all, batch...)
+
+		oldest := batch[len(batch)-1].ListenedAt
+		if len(batch) < 1000 || oldest <= minTS {
+			break
+		}
+		maxTS = oldest - 1
+	}
+
+	return all, nil
+}
+
+func musicBrainzURL(entity, mbid string) string {
+	if mbid == "" {
+		return ""
+	}
+	return "https://musicbrainz.org/" + entity + "/" + mbid
+}
+
+func listenAlbumArt(listen lbListen) string {
+	mbid := listen.TrackMetadata.MBIDMapping.CAAReleaseMBID
+	if mbid == "" {
+		mbid = listen.TrackMetadata.MBIDMapping.ReleaseMBID
+	}
+	if mbid == "" {
+		return ""
+	}
+	return "https://coverartarchive.org/release/" + mbid + "/front-250"
+}
+
+func recentFromListen(user string, listen lbListen, nowPlaying bool) *MusicRecent {
+	metadata := listen.TrackMetadata
+	recent := &MusicRecent{
+		Name:       metadata.TrackName,
+		Artist:     metadata.ArtistName,
+		Album:      metadata.ReleaseName,
+		AlbumArt:   listenAlbumArt(listen),
+		PlayedAt:   listen.ListenedAt,
+		NowPlaying: nowPlaying,
+	}
+	recent.URL = musicBrainzURL("recording", metadata.MBIDMapping.RecordingMBID)
+	if recent.URL == "" {
+		recent.URL = "https://listenbrainz.org/user/" + url.PathEscape(user) + "/"
+	}
+	return recent
+}
+
+type artistTally struct {
+	name       string
+	playcount  int
+	url        string
+	lastPlayed int64
+}
+
+type trackTally struct {
+	name       string
+	artist     string
+	album      string
+	playcount  int
+	url        string
+	lastPlayed int64
+}
+
+type albumTally struct {
+	name       string
+	artist     string
+	playcount  int
+	url        string
+	albumArt   string
+	lastPlayed int64
+}
+
+func buildMusicResponse(user string, total int, nowPlaying, recent *lbListen, listens []lbListen) MusicResponse {
+	artists := map[string]*artistTally{}
+	tracks := map[string]*trackTally{}
+	albums := map[string]*albumTally{}
+
+	for _, listen := range listens {
+		metadata := listen.TrackMetadata
+		artistName := metadata.ArtistName
+		artistKey := strings.ToLower(artistName)
+		if artistName == "" {
+			continue
+		}
+
+		artist := artists[artistKey]
+		if artist == nil {
+			artist = &artistTally{name: artistName}
+			if len(metadata.MBIDMapping.Artists) > 0 {
+				artist.url = musicBrainzURL("artist", metadata.MBIDMapping.Artists[0].ArtistMBID)
+			} else if len(metadata.MBIDMapping.ArtistMBIDs) > 0 {
+				artist.url = musicBrainzURL("artist", metadata.MBIDMapping.ArtistMBIDs[0])
+			}
+			artists[artistKey] = artist
+		}
+		artist.playcount++
+		if listen.ListenedAt > artist.lastPlayed {
+			artist.lastPlayed = listen.ListenedAt
+		}
+
+		trackKey := metadata.MBIDMapping.RecordingMBID
+		if trackKey == "" {
+			trackKey = artistKey + "\x00" + strings.ToLower(metadata.TrackName)
+		}
+		track := tracks[trackKey]
+		if track == nil {
+			track = &trackTally{
+				name:   metadata.TrackName,
+				artist: artistName,
+				album:  metadata.ReleaseName,
+				url:    musicBrainzURL("recording", metadata.MBIDMapping.RecordingMBID),
+			}
+			tracks[trackKey] = track
+		}
+		track.playcount++
+		if listen.ListenedAt > track.lastPlayed {
+			track.lastPlayed = listen.ListenedAt
+		}
+
+		albumKey := metadata.MBIDMapping.ReleaseMBID
+		if albumKey == "" {
+			albumKey = artistKey + "\x00" + strings.ToLower(metadata.ReleaseName)
+		}
+		album := albums[albumKey]
+		if album == nil {
+			album = &albumTally{
+				name:     metadata.ReleaseName,
+				artist:   artistName,
+				url:      musicBrainzURL("release", metadata.MBIDMapping.ReleaseMBID),
+				albumArt: listenAlbumArt(listen),
+			}
+			albums[albumKey] = album
+		}
+		album.playcount++
+		if listen.ListenedAt > album.lastPlayed {
+			album.lastPlayed = listen.ListenedAt
+		}
+	}
+
+	topArtists := make([]MusicArtist, 0, len(artists))
+	for _, artist := range artists {
+		topArtists = append(topArtists, MusicArtist{
+			Name: artist.name, Playcount: artist.playcount, URL: artist.url,
+			lastPlayed: artist.lastPlayed,
+		})
+	}
+	sort.Slice(topArtists, func(i, j int) bool {
+		if topArtists[i].Playcount == topArtists[j].Playcount {
+			if topArtists[i].lastPlayed == topArtists[j].lastPlayed {
+				return topArtists[i].Name < topArtists[j].Name
+			}
+			return topArtists[i].lastPlayed > topArtists[j].lastPlayed
+		}
+		return topArtists[i].Playcount > topArtists[j].Playcount
+	})
+
+	topTracks := make([]MusicTrack, 0, len(tracks))
+	for _, track := range tracks {
+		topTracks = append(topTracks, MusicTrack{
+			Name: track.name, Artist: track.artist, Album: track.album,
+			Playcount: track.playcount, URL: track.url,
+			lastPlayed: track.lastPlayed,
+		})
+	}
+	sort.Slice(topTracks, func(i, j int) bool {
+		if topTracks[i].Playcount == topTracks[j].Playcount {
+			if topTracks[i].lastPlayed == topTracks[j].lastPlayed {
+				if topTracks[i].Name == topTracks[j].Name {
+					return topTracks[i].Artist < topTracks[j].Artist
+				}
+				return topTracks[i].Name < topTracks[j].Name
+			}
+			return topTracks[i].lastPlayed > topTracks[j].lastPlayed
+		}
+		return topTracks[i].Playcount > topTracks[j].Playcount
+	})
+
+	topAlbums := make([]MusicAlbum, 0, len(albums))
+	for _, album := range albums {
+		topAlbums = append(topAlbums, MusicAlbum{
+			Name: album.name, Artist: album.artist, Playcount: album.playcount,
+			URL: album.url, AlbumArt: album.albumArt,
+			lastPlayed: album.lastPlayed,
+		})
+	}
+	sort.Slice(topAlbums, func(i, j int) bool {
+		if topAlbums[i].Playcount == topAlbums[j].Playcount {
+			if topAlbums[i].lastPlayed == topAlbums[j].lastPlayed {
+				return topAlbums[i].Name < topAlbums[j].Name
+			}
+			return topAlbums[i].lastPlayed > topAlbums[j].lastPlayed
+		}
+		return topAlbums[i].Playcount > topAlbums[j].Playcount
+	})
+
+	if len(topArtists) > 10 {
+		topArtists = topArtists[:10]
+	}
+	if len(topTracks) > 10 {
+		topTracks = topTracks[:10]
+	}
+	if len(topAlbums) > 10 {
+		topAlbums = topAlbums[:10]
+	}
+
+	response := MusicResponse{
+		User: MusicUser{
+			Name:        user,
+			URL:         "https://listenbrainz.org/user/" + url.PathEscape(user) + "/",
+			ListenCount: total,
+		},
+		Range:       "week",
+		RangeLabel:  "Last 7 days",
+		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
+		Stats: MusicStats{
+			Scrobbles: len(listens),
+			Artists:   len(artists),
+			Albums:    len(albums),
+			Tracks:    len(tracks),
+		},
+		TopArtists: topArtists,
+		TopTracks:  topTracks,
+		TopAlbums:  topAlbums,
+	}
+
+	if nowPlaying != nil {
+		response.Recent = recentFromListen(user, *nowPlaying, true)
+	} else if recent != nil {
+		response.Recent = recentFromListen(user, *recent, false)
+	}
+
+	return response
+}
+
 
 type loggingResponseWriter struct {
 	http.ResponseWriter
@@ -139,6 +535,23 @@ func corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// The music page fans out to several ListenBrainz endpoints, so keep a short
+// cache instead of hitting them on every page view.
+const musicCacheTTL = 60 * time.Second
+
+var musicCache struct {
+	mu      sync.Mutex
+	data    *MusicResponse
+	expires time.Time
+}
+
+func writeJSON(w http.ResponseWriter, value interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Printf("Failed to encode JSON response: %v", err)
+	}
+}
+
 func main() {
 	// Load environment variables from .env file
 	if err := godotenv.Load(); err != nil {
@@ -151,8 +564,10 @@ func main() {
 		port = "8080"
 	}
 
-	lastfmAPIKey := os.Getenv("LASTFM_API_KEY")
-	lastfmUsername := os.Getenv("LASTFM_USERNAME")
+	listenbrainzUsername := os.Getenv("LISTENBRAINZ_USERNAME")
+	if listenbrainzUsername == "" {
+		listenbrainzUsername = "pxndey"
+	}
 
 	// Route 1: /audio - return JSON with filename and URL
 	http.HandleFunc("/audio", func(w http.ResponseWriter, r *http.Request) {
@@ -222,136 +637,79 @@ func main() {
 		http.ServeFile(w, r, audioPath)
 	})
 
-	// Route 3: /lastfm - proxy to Last.fm API (deprecated, kept for compatibility)
-	http.HandleFunc("/lastfm", func(w http.ResponseWriter, r *http.Request) {
-		if lastfmAPIKey == "" || lastfmUsername == "" {
-			http.Error(w, "Last.fm API configuration missing", 500)
-			return
-		}
-
-		// Build Last.fm API URL
-		baseURL := "http://ws.audioscrobbler.com/2.0/"
-		params := url.Values{}
-		params.Add("method", "user.getWeeklyTrackChart")
-		params.Add("user", lastfmUsername)
-		params.Add("api_key", lastfmAPIKey)
-		params.Add("format", "json")
-
-		apiURL := baseURL + "?" + params.Encode()
-
-		// Fetch from Last.fm
-		resp, err := http.Get(apiURL)
-		if err != nil {
-			http.Error(w, "Failed to fetch Last.fm data", 500)
-			return
-		}
-		defer resp.Body.Close()
-
-		// Read response body
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			http.Error(w, "Failed to read Last.fm response", 500)
-			return
-		}
-
-		// Return Last.fm response unchanged to frontend
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
-		w.Write(body)
-	})
-
-	// Route 4: /music - aggregated music data endpoint
+	// Route 3: /music - aggregated ListenBrainz data
 	http.HandleFunc("/music", func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("Fetching Last.fm music data for user: %s", lastfmUsername)
-		if lastfmAPIKey == "" || lastfmUsername == "" {
-			http.Error(w, "Last.fm API configuration missing", 500)
+		musicCache.mu.Lock()
+		if musicCache.data != nil && time.Now().Before(musicCache.expires) {
+			cached := musicCache.data
+			musicCache.mu.Unlock()
+			writeJSON(w, cached)
+			return
+		}
+		musicCache.mu.Unlock()
+
+		log.Printf("Fetching ListenBrainz music data for user: %s", listenbrainzUsername)
+
+		// Weekly top artists/tracks are aggregated from the public listen feed.
+		// ListenBrainz's per-user statistics endpoints currently answer 204.
+		weekStart := time.Now().AddDate(0, 0, -7).Unix()
+
+		var (
+			total      int
+			nowPlaying *lbListen
+			recent     *lbListen
+			listens    []lbListen
+			countErr   error
+			weekErr    error
+		)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			total, countErr = fetchListenCount(listenbrainzUsername)
+		}()
+		go func() {
+			defer wg.Done()
+			listens, weekErr = fetchListensSince(listenbrainzUsername, weekStart)
+		}()
+
+		// Optional: a failure here just means there is no now-playing card.
+		nowPlaying, _ = fetchNowPlaying(listenbrainzUsername)
+		wg.Wait()
+
+		if countErr != nil {
+			log.Printf("ListenBrainz listen count failed: %v", countErr)
+			http.Error(w, "Failed to fetch listen count: "+countErr.Error(), http.StatusBadGateway)
+			return
+		}
+		if weekErr != nil {
+			log.Printf("ListenBrainz listen feed failed: %v", weekErr)
+			http.Error(w, "Failed to fetch listens: "+weekErr.Error(), http.StatusBadGateway)
 			return
 		}
 
-		baseURL := "http://ws.audioscrobbler.com/2.0/"
-
-		// Fetch user info
-		userInfo, err := fetchLastFmAPI(baseURL, map[string]string{
-			"method":  "user.getInfo",
-			"user":    lastfmUsername,
-			"api_key": lastfmAPIKey,
-			"format":  "json",
-		})
-		if err != nil {
-			http.Error(w, "Failed to fetch user info", 500)
-			return
-		}
-		if msg := lastFmError(userInfo); msg != "" {
-			http.Error(w, msg, http.StatusBadGateway)
-			return
+		// Reuse the newest listen from the window instead of making another call,
+		// and only fall back to the count=1 endpoint when the window is empty.
+		if nowPlaying == nil {
+			if len(listens) > 0 {
+				recent = &listens[0]
+			} else {
+				recent, _ = fetchRecentListen(listenbrainzUsername)
+			}
 		}
 
-		// Fetch top artists
-		topArtists, err := fetchLastFmAPI(baseURL, map[string]string{
-			"method":  "user.getTopArtists",
-			"user":    lastfmUsername,
-			"api_key": lastfmAPIKey,
-			"format":  "json",
-			"limit":   "10",
-			"period":  "overall",
-		})
-		if err != nil {
-			http.Error(w, "Failed to fetch top artists", 500)
-			return
-		}
-		if msg := lastFmError(topArtists); msg != "" {
-			http.Error(w, msg, http.StatusBadGateway)
-			return
-		}
+		response := buildMusicResponse(listenbrainzUsername, total, nowPlaying, recent, listens)
 
-		// Fetch recent tracks
-		recentTracks, err := fetchLastFmAPI(baseURL, map[string]string{
-			"method":  "user.getRecentTracks",
-			"user":    lastfmUsername,
-			"api_key": lastfmAPIKey,
-			"format":  "json",
-			"limit":   "1",
-		})
-		if err != nil {
-			http.Error(w, "Failed to fetch recent tracks", 500)
-			return
-		}
-		if msg := lastFmError(recentTracks); msg != "" {
-			http.Error(w, msg, http.StatusBadGateway)
-			return
-		}
+		musicCache.mu.Lock()
+		musicCache.data = &response
+		musicCache.expires = time.Now().Add(musicCacheTTL)
+		musicCache.mu.Unlock()
 
-		// Fetch top tracks
-		topTracks, err := fetchLastFmAPI(baseURL, map[string]string{
-			"method":  "user.getTopTracks",
-			"user":    lastfmUsername,
-			"api_key": lastfmAPIKey,
-			"format":  "json",
-			"limit":   "10",
-			"period":  "overall",
-		})
-		if err != nil {
-			http.Error(w, "Failed to fetch top tracks", 500)
-			return
-		}
-		if msg := lastFmError(topTracks); msg != "" {
-			http.Error(w, msg, http.StatusBadGateway)
-			return
-		}
-
-		// Combine all data
-		aggregatedData := map[string]interface{}{
-			"userInfo":     userInfo,
-			"topArtists":   topArtists,
-			"recentTracks": recentTracks,
-			"topTracks":    topTracks,
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(aggregatedData)
+		writeJSON(w, response)
 	})
 
-	// Route 4b: /status - check liveness of monitored services
+	// Route 4: /status - check liveness of monitored services
 	http.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
 		targets := r.URL.Query().Get("url")
 		log.Printf("Checking status for targets: %s", targets)

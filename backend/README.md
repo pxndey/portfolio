@@ -4,10 +4,10 @@ A lightweight HTTP API that acts as a secure intermediary between the frontend a
 
 ## Features
 
-- **Music Dashboard Aggregation**: Combines multiple Last.fm API calls (user info, top artists, top tags, top tracks) into a single endpoint
-- **Last.fm Integration**: Proxies requests to Last.fm API to fetch weekly track charts
+- **Music Dashboard Aggregation**: Turns ListenBrainz's public listen feed into one payload: total scrobbles, now playing, last played, and top artists/tracks/albums for the last 7 days
+- **ListenBrainz Integration**: No API key needed; reads the public `pxndey` profile
 - **Audio Streaming**: Serves audio file metadata and streams audio files
-- **Environment-Based Configuration**: API keys and credentials stored securely in `.env` file
+- **Environment-Based Configuration**: Username and port configured via `.env`
 - **CORS Enabled**: Cross-Origin Resource Sharing configured for frontend access
 - **Minimal Dependencies**: Uses only Go's standard library and godotenv for .env support
 
@@ -18,10 +18,9 @@ A lightweight HTTP API that acts as a secure intermediary between the frontend a
 cp .env.example .env
 ```
 
-2. Edit `.env` and add your credentials:
+2. Edit `.env` and set your username:
 ```env
-LASTFM_API_KEY=your_actual_api_key
-LASTFM_USERNAME=your_lastfm_username
+LISTENBRAINZ_USERNAME=pxndey
 PORT=8080
 ```
 
@@ -38,20 +37,37 @@ go run main.go
 ## API Endpoints
 
 ### GET /music
-Aggregates multiple Last.fm API calls into a single response for the music dashboard.
+Aggregates ListenBrainz data into a single response for the music dashboard.
 
 **Fetches**:
-- User information (`user.getInfo`)
-- Top artists for the last 7 days (`user.getTopArtists`)
-- Top tags/genres (`user.getTopTags`)
-- Top tracks for the last 7 days (`user.getTopTracks`)
+- Total listen count (`/user/{user}/listen-count`)
+- Now playing (`/user/{user}/playing-now`)
+- Most recent listen (`/user/{user}/listens?count=1`)
+- Public listens from the last 7 days (paginated, up to 10k)
 
-**Response**: Combined JSON containing all music data.
+**Computes**:
+- Unique artists, albums, and tracks in the window
+- Top 10 artists, tracks, and albums by play count
 
-### GET /lastfm
-Fetches weekly track chart from Last.fm API using `user.getWeeklyTrackChart` method.
+ListenBrainz's per-user statistics endpoints (`/stats/user/{user}/...`) currently return
+`204 No Content` for every user, so the weekly charts are aggregated directly from the
+listen feed instead of relying on them.
 
-**Response**: Returns the Last.fm API response unchanged.
+The response is cached in memory for 60 seconds.
+
+**Response** (abridged):
+```json
+{
+  "user": { "name": "pxndey", "url": "https://listenbrainz.org/user/pxndey/", "listenCount": 79576 },
+  "range": "week",
+  "rangeLabel": "Last 7 days",
+  "stats": { "scrobbles": 42, "artists": 12, "albums": 18, "tracks": 30 },
+  "topArtists": [{ "name": "…", "playcount": 4, "url": "https://musicbrainz.org/artist/…" }],
+  "topTracks": [{ "name": "…", "artist": "…", "album": "…", "playcount": 3, "url": "…" }],
+  "topAlbums": [{ "name": "…", "artist": "…", "playcount": 3, "url": "…", "albumArt": "…" }],
+  "recent": { "name": "…", "artist": "…", "album": "…", "url": "…", "albumArt": "…", "playedAt": 1795887000, "nowPlaying": false }
+}
+```
 
 ### GET /audio
 Returns JSON containing audio file metadata.
@@ -69,6 +85,9 @@ Streams the audio file.
 
 **Response**: Audio file stream with `Content-Type: audio/mpeg`
 
+### GET /status
+Checks liveness of the comma-separated `name|url` targets in the `url` query parameter.
+
 ## Project Structure
 
 ```
@@ -82,6 +101,6 @@ backend/
 
 ## Notes
 
-- This service acts as a proxy layer to keep API keys secure and never expose them to the frontend
-- Responses from third-party APIs are returned unchanged (no transformation or filtering)
+- No ListenBrainz token or API key is required; the profile's listens are public
+- Album art is resolved through the Cover Art Archive using MusicBrainz release IDs
 - The design is intentionally minimal and functional

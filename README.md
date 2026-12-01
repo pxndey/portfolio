@@ -1,6 +1,6 @@
 # portfolio
 
-My personal portfolio site, react and Go (a backend because i wanted to serve music, and i dont want my LastFM API key in public lol), hosted on [the laptop that got me through undergrad](https://pxndey.com/misc)
+My personal portfolio site, react and Go (a backend because i wanted to serve music and keep third-party calls off the client), hosted on [the laptop that got me through undergrad](https://pxndey.com/misc)
 
 ## Project Structure
 
@@ -18,25 +18,27 @@ portfolio/
 │   ├── audio/           # Audio files for the player
 │   └── README.md
 ├── audio/               # Shared audio directory
-├── deploy.sh            # Deployment to my server
+├── docker-compose.yml   # frontend + backend
 └── sync_audio.sh        # Syncs audio files
 ```
 
 - **Dynamic Theming**: F1 Team Themed Colors 
-- **Music Integration**: Live Last.fm stats, weekly charts, top artists
+- **Agent-Readable**: Markdown twins of every page, `/llms.txt`, `/llms-full.txt`, and JSON profile + search APIs, all generated from the same TOML
+- **Music Integration**: Live ListenBrainz stats, weekly charts, top artists
 - **Audio Player**: Embedded player that streams from the Go backend
 - **Race Countdown**: Race countdowns for Formula 1, MotoGP, and WEC's upcoming races
 - **Data-Driven**: All content generated from structured TOML files
 - **Responsive**: Works on mobile (tested on my phone, mostly)
 
 ## Deployment
-I deploy to my "server" (yes, the Box) using rsync:
+I run the whole thing with Docker Compose on my "server" (yes, the Box):
 
 ```bash
-./deploy.sh
+docker compose up -d --build
+docker compose down
 ```
 
-I also add new songs to the backend using rsync (again):
+I add new songs to the backend using rsync:
 ```bash
 ./sync_audio.sh
 ```

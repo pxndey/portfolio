@@ -1,114 +1,64 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { FiDisc } from 'react-icons/fi'
 import './Music.css'
 
 interface Artist {
   name: string
-  playcount: string
-  url: string
-}
-
-interface RecentTrack {
-  name: string
-  artist: {
-    '#text': string
-    mbid: string
-  }
-  album: {
-    '#text': string
-    mbid: string
-  }
-  url: string
-  date?: {
-    uts: string
-    '#text': string
-  }
-  '@attr'?: {
-    nowplaying: string
-  }
-  image?: Array<{
-    '#text': string
-    size: string
-  }>
+  playcount: number
+  url?: string
 }
 
 interface Track {
   name: string
-  playcount: string
-  artist: {
-    name: string
-  }
-  url: string
+  artist: string
+  album?: string
+  playcount: number
+  url?: string
 }
 
-interface UserInfo {
-  playcount: string
-  artist_count: string
-  album_count: string
-  track_count: string
-  url: string
+interface Album {
   name: string
+  artist: string
+  playcount: number
+  url?: string
+  albumArt?: string
+}
+
+interface RecentTrack {
+  name: string
+  artist: string
+  album?: string
+  url?: string
+  albumArt?: string
+  playedAt?: number
+  nowPlaying: boolean
 }
 
 interface MusicData {
-  userInfo: {
-    user: UserInfo
+  user: {
+    name: string
+    url: string
+    listenCount: number
   }
-  topArtists: {
-    topartists: {
-      artist: Artist[]
-    }
+  range: string
+  rangeLabel: string
+  generatedAt: string
+  stats: {
+    scrobbles: number
+    artists: number
+    albums: number
+    tracks: number
   }
-  recentTracks: {
-    recenttracks: {
-      track: RecentTrack[]
-    }
-  }
-  topTracks: {
-    toptracks: {
-      track: Track[]
-    }
-  }
+  topArtists: Artist[]
+  topTracks: Track[]
+  topAlbums: Album[]
+  recent?: RecentTrack
 }
 
 interface ArtistChartPoint {
   fullName: string
   playcount: number
-}
-
-function asArray<T>(value: T | T[] | undefined | null): T[] {
-  if (value === undefined || value === null) return []
-  return Array.isArray(value) ? value : [value]
-}
-
-// Last.fm can return HTTP 200 with { error, message } for individual methods
-// (for example when the API key loses Pro access). Validate before rendering
-// so an API error shows a message instead of crashing the whole app.
-function getMusicApiError(payload: any): string | null {
-  const candidates = [
-    payload,
-    payload?.userInfo,
-    payload?.topArtists,
-    payload?.recentTracks,
-    payload?.topTracks,
-  ]
-  for (const candidate of candidates) {
-    if (candidate && typeof candidate === 'object' && candidate.error) {
-      return typeof candidate.message === 'string'
-        ? candidate.message
-        : `Last.fm error ${candidate.error}`
-    }
-  }
-  if (
-    !payload?.userInfo?.user ||
-    !payload?.topArtists?.topartists ||
-    !payload?.recentTracks?.recenttracks ||
-    !payload?.topTracks?.toptracks
-  ) {
-    return 'Last.fm returned an unexpected response'
-  }
-  return null
 }
 
 function ArtistTooltip({
@@ -123,7 +73,9 @@ function ArtistTooltip({
   return (
     <div className="chart-tooltip">
       <div className="chart-tooltip-label">{point.fullName}</div>
-      <div className="chart-tooltip-value">{point.playcount.toLocaleString()} plays</div>
+      <div className="chart-tooltip-value">
+        {point.playcount.toLocaleString()} {point.playcount === 1 ? 'play' : 'plays'}
+      </div>
     </div>
   )
 }
@@ -148,14 +100,31 @@ function MusicHero({ href }: { href?: string }) {
   )
 }
 
+function formatDateET(seconds: number) {
+  return new Date(seconds * 1000).toLocaleString('en-US', {
+    timeZone: 'America/New_York',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+}
+
 function Music() {
   const [data, setData] = useState<MusicData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [albumArtFailed, setAlbumArtFailed] = useState(false)
 
   useEffect(() => {
     fetchMusicData()
   }, [])
+
+  useEffect(() => {
+    setAlbumArtFailed(false)
+  }, [data?.recent?.albumArt])
 
   const fetchMusicData = async () => {
     try {
@@ -164,10 +133,9 @@ function Music() {
         const message = (await response.text()).trim()
         throw new Error(message || `Request failed with status ${response.status}`)
       }
-      const jsonData = await response.json()
-      const apiError = getMusicApiError(jsonData)
-      if (apiError) {
-        throw new Error(apiError)
+      const jsonData: MusicData = await response.json()
+      if (!jsonData?.user || !Array.isArray(jsonData.topArtists)) {
+        throw new Error('ListenBrainz returned an unexpected response')
       }
       setData(jsonData)
     } catch (err) {
@@ -182,7 +150,7 @@ function Music() {
     return (
       <div className="music-container">
         <MusicHero />
-        <p className="music-status">Loading scrobbles…</p>
+        <p className="music-status">Loading listens…</p>
       </div>
     )
   }
@@ -191,7 +159,7 @@ function Music() {
     return (
       <div className="music-container">
         <MusicHero />
-        <p className="music-status">Could not load Last.fm: {error}</p>
+        <p className="music-status">Could not load ListenBrainz: {error}</p>
       </div>
     )
   }
@@ -200,88 +168,68 @@ function Music() {
     return (
       <div className="music-container">
         <MusicHero />
-        <p className="music-status">No scrobble data yet.</p>
+        <p className="music-status">No listen data yet.</p>
       </div>
     )
   }
 
-  const userInfo = data.userInfo.user
-  const artists = asArray(data.topArtists.topartists.artist)
-  const recentTracksData = asArray(data.recentTracks.recenttracks.track)
-  const tracks = asArray(data.topTracks.toptracks.track)
+  const { user, stats, rangeLabel, recent } = data
+  const artists = data.topArtists
+  const tracks = data.topTracks
+  const isNowPlaying = recent?.nowPlaying ?? false
 
-  // Prepare chart data
-  const artistChartData = artists.slice(0, 10).map(artist => ({
-    name: artist.name.length > 15 ? artist.name.substring(0, 15) + '...' : artist.name,
+  const artistChartData = artists.slice(0, 10).map((artist) => ({
+    name: artist.name.length > 15 ? `${artist.name.substring(0, 15)}...` : artist.name,
     fullName: artist.name,
-    playcount: parseInt(artist.playcount)
+    playcount: artist.playcount,
   }))
 
-  // Get the most recent track
-  const mostRecentTrack = recentTracksData[0]
-  const isNowPlaying = mostRecentTrack?.['@attr']?.nowplaying === 'true'
-
-  // Last.fm recent tracks only return small/medium/large images, never index 3.
-  // Grab the largest one that exists instead of assuming a fixed position.
-  const albumArt = (mostRecentTrack?.image ?? [])
-    .map((img) => img['#text'])
-    .filter(Boolean)
-    .pop()
-
-  // Format date to Eastern Time
-  const formatDateET = (utcTimestamp: string) => {
-    const date = new Date(parseInt(utcTimestamp) * 1000)
-    return date.toLocaleString('en-US', {
-      timeZone: 'America/New_York',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true
-    })
-  }
+  const showAlbumArt = Boolean(recent?.albumArt) && !albumArtFailed
 
   return (
     <div className="music-container">
-      <MusicHero href={userInfo.url} />
+      <MusicHero href={user.url} />
 
       {/* Stats Row */}
       <div className="stats-row">
         <div className="stat-card">
-          <div className="stat-value">{parseInt(userInfo.playcount).toLocaleString()}</div>
+          <div className="stat-value">{user.listenCount.toLocaleString()}</div>
           <div className="stat-label">Scrobbles</div>
         </div>
         <div className="stat-card">
-          <div className="stat-value">{parseInt(userInfo.artist_count).toLocaleString()}</div>
-          <div className="stat-label">Artists</div>
+          <div className="stat-value">{stats.scrobbles.toLocaleString()}</div>
+          <div className="stat-label">Last 7 days</div>
         </div>
         <div className="stat-card">
-          <div className="stat-value">{parseInt(userInfo.album_count).toLocaleString()}</div>
-          <div className="stat-label">Albums</div>
+          <div className="stat-value">{stats.artists.toLocaleString()}</div>
+          <div className="stat-label">Artists · 7d</div>
         </div>
         <div className="stat-card">
-          <div className="stat-value">{parseInt(userInfo.track_count).toLocaleString()}</div>
-          <div className="stat-label">Tracks</div>
+          <div className="stat-value">{stats.tracks.toLocaleString()}</div>
+          <div className="stat-label">Tracks · 7d</div>
         </div>
       </div>
 
       {/* Charts Row */}
       <div className="charts-row">
         <div className="chart-container">
-          <h2>Top Artists (All Time)</h2>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={artistChartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
-              <XAxis dataKey="name" hide />
-              <YAxis stroke="var(--text-muted)" tick={{ fill: 'var(--text-muted)' }} />
-              <Tooltip
-                cursor={{ fill: 'var(--accent-muted)' }}
-                content={<ArtistTooltip />}
-              />
-              <Bar dataKey="playcount" fill="var(--accent-color)" />
-            </BarChart>
-          </ResponsiveContainer>
+          <h2>Top Artists · {rangeLabel}</h2>
+          {artists.length ? (
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={artistChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
+                <XAxis dataKey="name" hide />
+                <YAxis stroke="var(--text-muted)" tick={{ fill: 'var(--text-muted)' }} />
+                <Tooltip
+                  cursor={{ fill: 'var(--accent-muted)' }}
+                  content={<ArtistTooltip />}
+                />
+                <Bar dataKey="playcount" fill="var(--accent-color)" />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <p className="music-status">No listens in the last 7 days.</p>
+          )}
         </div>
 
         <div className="chart-container">
@@ -296,26 +244,27 @@ function Music() {
               </div>
             )}
           </div>
-          {mostRecentTrack && (
+          {recent && (
             <div className="now-playing-container">
               <a
-                href={mostRecentTrack.url}
+                href={recent.url || user.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="album-art-link"
               >
-                {albumArt ? (
+                {showAlbumArt ? (
                   <>
                     <img
-                      src={albumArt}
+                      src={recent.albumArt}
                       alt=""
                       aria-hidden="true"
                       className="album-image-reflection"
                     />
                     <img
-                      src={albumArt}
-                      alt={mostRecentTrack.name}
+                      src={recent.albumArt}
+                      alt={recent.name}
                       className="album-image"
+                      onError={() => setAlbumArtFailed(true)}
                     />
                   </>
                 ) : (
@@ -326,26 +275,20 @@ function Music() {
               </a>
               <div className="track-details">
                 <a
-                  href={mostRecentTrack.url}
+                  href={recent.url || user.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="track-detail-link"
                 >
-                  {mostRecentTrack.name}
+                  {recent.name}
                 </a>
-                <div className="track-detail-artist">
-                  {mostRecentTrack.artist['#text']}
-                </div>
-                {mostRecentTrack.album['#text'] && (
-                  <div className="track-detail-album">
-                    {mostRecentTrack.album['#text']}
-                  </div>
-                )}
+                <div className="track-detail-artist">{recent.artist}</div>
+                {recent.album && <div className="track-detail-album">{recent.album}</div>}
                 <div className="track-detail-date">
                   {isNowPlaying
                     ? 'scrobbling now'
-                    : mostRecentTrack.date
-                      ? formatDateET(mostRecentTrack.date.uts)
+                    : recent.playedAt
+                      ? formatDateET(recent.playedAt)
                       : ''}
                 </div>
               </div>
@@ -355,34 +298,48 @@ function Music() {
       </div>
 
       {/* Top Tracks Row */}
-      <h2 className="top-tracks-header">Top Tracks</h2>
+      <h2 className="top-tracks-header">Top Tracks · {rangeLabel}</h2>
       <div className="tracks-row">
         <div className="tracks-column">
           {tracks.slice(0, 5).map((track, index) => (
-            <div key={index} className="track-item">
+            <div key={`${track.name}-${track.artist}-${index}`} className="track-item">
               <div className="track-rank">#{index + 1}</div>
               <div className="track-info">
-                <a href={track.url} target="_blank" rel="noopener noreferrer" className="track-name">
+                <a
+                  href={track.url || user.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="track-name"
+                >
                   {track.name}
                 </a>
-                <div className="track-artist">{track.artist.name}</div>
+                <div className="track-artist">{track.artist}</div>
               </div>
-              <div className="track-playcount">{track.playcount} plays</div>
+              <div className="track-playcount">
+                {track.playcount.toLocaleString()} {track.playcount === 1 ? 'play' : 'plays'}
+              </div>
             </div>
           ))}
         </div>
 
         <div className="tracks-column">
           {tracks.slice(5, 10).map((track, index) => (
-            <div key={index} className="track-item">
+            <div key={`${track.name}-${track.artist}-${index}`} className="track-item">
               <div className="track-rank">#{index + 6}</div>
               <div className="track-info">
-                <a href={track.url} target="_blank" rel="noopener noreferrer" className="track-name">
+                <a
+                  href={track.url || user.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="track-name"
+                >
                   {track.name}
                 </a>
-                <div className="track-artist">{track.artist.name}</div>
+                <div className="track-artist">{track.artist}</div>
               </div>
-              <div className="track-playcount">{track.playcount} plays</div>
+              <div className="track-playcount">
+                {track.playcount.toLocaleString()} {track.playcount === 1 ? 'play' : 'plays'}
+              </div>
             </div>
           ))}
         </div>

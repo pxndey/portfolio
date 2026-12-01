@@ -9,6 +9,6 @@ FROM oven/bun:1-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/dist ./dist
-COPY --from=build /app/src/index.tsx ./src/index.tsx
+COPY --from=build /app/src ./src
 EXPOSE 3000
 CMD ["bun", "src/index.tsx"]

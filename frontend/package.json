@@ -6,9 +6,9 @@
   "main": "src/index.tsx",
   "module": "src/index.tsx",
   "scripts": {
-    "generate:data": "bun run scripts/generate-portfolio-data.ts && bun run scripts/generate-themes.ts",
+    "generate:data": "bun run scripts/generate-portfolio-data.ts && bun run scripts/generate-themes.ts && bun run scripts/generate-agent-docs.ts",
     "dev": "bun run generate:data && bun --hot src/index.tsx",
-    "build": "bun run generate:data && rm -rf dist && NODE_ENV=production bun build ./src/index.html --outdir=dist --target=browser --splitting --minify --public-path=/ --define:process.env.NODE_ENV='\"production\"' --env='BUN_PUBLIC_*'",
+    "build": "bun run generate:data && rm -rf dist && NODE_ENV=production bun build ./src/index.html --outdir=dist --target=browser --splitting --minify --public-path=/ --define:process.env.NODE_ENV='\"production\"' --env='BUN_PUBLIC_*' && bun run scripts/generate-agent-docs.ts --dist",
     "start": "NODE_ENV=production bun src/index.tsx"
   },
   "dependencies": {

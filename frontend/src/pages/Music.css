@@ -255,7 +255,7 @@
   user-select: none;
 }
 
-/* Placeholder when Last.fm has no artwork for a track */
+/* Placeholder when the album art lookup comes back empty */
 .album-art-fallback {
   width: 150px;
   height: 150px;
