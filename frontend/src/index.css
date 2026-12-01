@@ -312,12 +312,12 @@ code {
   color: var(--gta-purple);
 }
 
-:root[data-theme='light'] .main-content h1::after {
+:root[data-theme='light'] .main-content h1::before {
   content: '';
   display: block;
   width: 5.5rem;
   height: 4px;
-  margin-top: 0.55rem;
+  margin-bottom: 0.55rem;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--gta-pink), var(--gta-orange) 55%, var(--gta-purple));
 }
