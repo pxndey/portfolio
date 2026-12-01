@@ -312,30 +312,32 @@ code {
   color: var(--gta-purple);
 }
 
+:root[data-theme='light'] .music-player-button {
+  background: transparent;
+  border: none;
+}
+
 :root[data-theme='light'] .music-player-button::before {
   content: '';
   position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: linear-gradient(90deg, var(--gta-pink), var(--gta-orange) 55%, var(--gta-purple));
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: linear-gradient(135deg, var(--gta-pink), var(--gta-orange) 55%, var(--gta-purple));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
   pointer-events: none;
 }
 
-:root[data-theme='light'] .nav-item.active {
-  background: linear-gradient(
-    90deg,
-    rgba(244, 123, 181, 0.22),
-    rgba(255, 128, 84, 0.1) 55%,
-    rgba(168, 85, 199, 0.12)
-  );
-  box-shadow: inset 3px 0 0 var(--gta-pink);
-}
-
-:root[data-theme='light'] .nav-item.active .nav-number {
-  background: linear-gradient(135deg, var(--gta-pink), var(--gta-orange));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+:root[data-theme='light'] .music-player-button:hover,
+:root[data-theme='light'] .music-player-button:focus-visible {
+  background: var(--accent-muted);
 }
 
 :root[data-theme='light'] .email-link,
