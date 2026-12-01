@@ -272,6 +272,12 @@ function Music() {
           <h2>Top Artists (All Time)</h2>
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={artistChartData}>
+              <defs>
+                <linearGradient id="music-bars" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--accent-color)" />
+                  <stop offset="100%" stopColor="var(--chart-to)" />
+                </linearGradient>
+              </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
               <XAxis dataKey="name" hide />
               <YAxis stroke="var(--text-muted)" tick={{ fill: 'var(--text-muted)' }} />
@@ -279,7 +285,7 @@ function Music() {
                 cursor={{ fill: 'var(--accent-muted)' }}
                 content={<ArtistTooltip />}
               />
-              <Bar dataKey="playcount" fill="var(--accent-color)" />
+              <Bar dataKey="playcount" fill="url(#music-bars)" />
             </BarChart>
           </ResponsiveContainer>
         </div>

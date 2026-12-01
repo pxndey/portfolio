@@ -25,6 +25,22 @@ const Misc = lazy(() => import('./pages/Misc'))
 
 function App() {
   const [showBackground, setShowBackground] = useState(false)
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() =>
+    document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark',
+  )
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setThemeMode(
+        document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark',
+      )
+    })
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    })
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     const saved = localStorage.getItem('theme-mode')
@@ -57,7 +73,7 @@ function App() {
 
   return (
     <BrowserRouter>
-      {showBackground && (
+      {showBackground && themeMode === 'dark' && (
         <Suspense fallback={null}>
           <F1Background />
         </Suspense>

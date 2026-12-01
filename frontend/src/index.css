@@ -14,6 +14,7 @@
   --accent-glow: color-mix(in srgb, var(--accent-color) 28%, transparent);
   --accent-subtle: color-mix(in srgb, var(--accent-color) 12%, transparent);
   --accent-muted: color-mix(in srgb, var(--accent-color) 6%, transparent);
+  --chart-to: var(--accent-color);
 
   --text-primary: #fafafa;
   --text-secondary: #a1a1aa;
@@ -76,6 +77,7 @@
 
   --primary-color: #fff7f0;
   --accent-color: var(--gta-pink);
+  --chart-to: var(--gta-orange);
   --text-primary: var(--gta-navy);
   --text-secondary: #5c5378;
   --text-tertiary: #7e7396;
@@ -299,5 +301,123 @@ code {
   ::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   GTA VI light-mode accents
+   --------------------------------------------------------------------------- */
+
+/* Big outlined VI behind the content; replaces the F1 trace in light mode. */
+:root[data-theme='light'] body::after {
+  content: 'VI';
+  position: fixed;
+  right: 15vw;
+  bottom: 4vh;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  font-family: var(--font-display);
+  font-size: clamp(16rem, 24vw, 30rem);
+  font-weight: 800;
+  font-style: italic;
+  line-height: 0.8;
+  letter-spacing: -0.1em;
+  color: transparent;
+  background: linear-gradient(
+    135deg,
+    rgba(244, 123, 181, 0.14),
+    rgba(255, 128, 84, 0.06) 55%,
+    rgba(168, 85, 199, 0.1)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 3px rgba(244, 123, 181, 0.32);
+  filter: drop-shadow(0 0 30px rgba(244, 123, 181, 0.12));
+  transform: rotate(-7deg);
+  transform-origin: bottom right;
+}
+
+:root[data-theme='light'] .page-eyebrow {
+  color: var(--gta-purple);
+}
+
+:root[data-theme='light'] .main-content h1::after {
+  content: '';
+  display: block;
+  width: 5.5rem;
+  height: 4px;
+  margin-top: 0.55rem;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gta-pink), var(--gta-orange) 55%, var(--gta-purple));
+}
+
+:root[data-theme='light'] .nav-item.active {
+  background: linear-gradient(
+    90deg,
+    rgba(244, 123, 181, 0.22),
+    rgba(255, 128, 84, 0.1) 55%,
+    rgba(168, 85, 199, 0.12)
+  );
+  box-shadow: inset 3px 0 0 var(--gta-pink);
+}
+
+:root[data-theme='light'] .nav-item.active .nav-number {
+  background: linear-gradient(135deg, var(--gta-pink), var(--gta-orange));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+:root[data-theme='light'] .email-link,
+:root[data-theme='light'] .social-row,
+:root[data-theme='light'] .stat-card,
+:root[data-theme='light'] .chart-container,
+:root[data-theme='light'] .race-card {
+  background-image: linear-gradient(
+    135deg,
+    rgba(244, 123, 181, 0.1),
+    rgba(255, 255, 255, 0) 45%,
+    rgba(255, 128, 84, 0.09)
+  );
+  border-color: rgba(244, 123, 181, 0.22);
+}
+
+:root[data-theme='light'] .email-link:hover,
+:root[data-theme='light'] .social-row:hover,
+:root[data-theme='light'] .stat-card:hover,
+:root[data-theme='light'] .chart-container:hover,
+:root[data-theme='light'] .race-card:hover {
+  border-color: rgba(244, 123, 181, 0.45);
+  box-shadow: 0 12px 30px rgba(244, 123, 181, 0.16);
+}
+
+:root[data-theme='light'] .social-link {
+  border-color: rgba(244, 123, 181, 0.28);
+}
+
+:root[data-theme='light'] .social-link:hover {
+  border-color: rgba(244, 123, 181, 0.55);
+  color: var(--text-primary);
+  background: linear-gradient(135deg, rgba(244, 123, 181, 0.16), rgba(255, 128, 84, 0.1));
+  box-shadow: 0 8px 22px rgba(244, 123, 181, 0.16);
+}
+
+:root[data-theme='light'] .timeline-rail::before {
+  background: linear-gradient(180deg, var(--gta-pink), var(--gta-purple) 50%, var(--gta-orange));
+  opacity: 0.45;
+}
+
+:root[data-theme='light'] .timeline-dot {
+  background: linear-gradient(135deg, var(--gta-pink), var(--gta-orange) 60%, var(--gta-purple));
+  box-shadow: 0 0 0 3px var(--primary-color), 0 0 16px rgba(244, 123, 181, 0.35);
+}
+
+@media (max-width: 900px) {
+  :root[data-theme='light'] body::after {
+    right: -4vw;
+    bottom: 2vh;
+    font-size: 48vw;
+    -webkit-text-stroke-width: 2px;
   }
 }
